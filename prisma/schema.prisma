@@ -1,0 +1,254 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  FARMER
+  USER
+  ADMIN
+}
+
+enum LandType {
+  AGRICULTURE
+  RESIDENTIAL
+}
+
+enum DealType {
+  LEASE
+  ADVANCE_LOCK
+  PARTNERSHIP
+}
+
+enum DealStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String
+  phone     String?
+  role      UserRole @default(USER)
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  landListings LandListing[]
+  dealsAsOwner  Deal[]    @relation("LandOwner")
+  dealsAsUser   Deal[]    @relation("DealUser")
+  messagesSent  Message[] @relation("MessageSender")
+  messagesReceived Message[] @relation("MessageReceiver")
+  agreementsAsOwner Agreement[] @relation("AgreementLandOwner")
+  agreementsAsUser Agreement[] @relation("AgreementUser")
+  documents    Document[]
+  payments     Payment[]
+  
+  @@map("users")
+}
+
+model Location {
+  id        String   @id @default(cuid())
+  village   String
+  district  String
+  state     String
+  pincode   String
+  latitude  Float?
+  longitude Float?
+  
+  landListings LandListing[]
+  
+  @@map("locations")
+}
+
+model LandListing {
+  id          String   @id @default(cuid())
+  title       String
+  description String?
+  landType    LandType
+  size        Float    // in acres
+  price       Float    // total price
+  rentPrice   Float?   // yearly rent for lease
+  sizeUnit    String   // "acre", "decimal", etc.
+  
+  // Features
+  waterAvailable Boolean @default(false)
+  roadAccess     Boolean @default(false)
+  electricity    Boolean @default(false)
+  
+  // Location
+  locationId   String
+  location     Location @relation(fields: [locationId], references: [id])
+  
+  // Owner
+  ownerId      String
+  owner        User     @relation(fields: [ownerId], references: [id])
+  
+  // Media
+  photos       String? // comma-separated image URLs
+  documentUrls String? // comma-separated document URLs
+  
+  // Status
+  isActive     Boolean  @default(true)
+  isVerified   Boolean  @default(false)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  // Relations
+  deals        Deal[]
+  messages     Message[]
+  documents    Document[]
+  payments     Payment[]
+  
+  @@map("land_listings")
+}
+
+model Deal {
+  id          String     @id @default(cuid())
+  type        DealType
+  status      DealStatus @default(PENDING)
+  
+  // Financial details
+  totalPrice   Float?
+  advanceAmount Float?
+  yearlyRent   Float?
+  profitShare  Float?    // percentage for partnership
+  
+  // Duration
+  duration    Int?       // in years for lease
+  startDate   DateTime?
+  endDate     DateTime?
+  
+  // Parties
+  landOwnerId String
+  landOwner   User       @relation("LandOwner", fields: [landOwnerId], references: [id])
+  
+  userId      String
+  user        User       @relation("DealUser", fields: [userId], references: [id])
+  
+  // Land
+  landListingId String
+  landListing   LandListing @relation(fields: [landListingId], references: [id])
+  
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  
+  // Relations
+  messages    Message[]
+  payments    Payment[]
+  agreements  Agreement[]
+  
+  @@map("deals")
+}
+
+model Agreement {
+  id          String   @id @default(cuid())
+  type        String   // "LEASE" or "PARTNERSHIP"
+  content     String   // PDF content or HTML
+  pdfUrl      String?
+  
+  // Parties
+  landOwnerId String
+  landOwner   User       @relation("AgreementLandOwner", fields: [landOwnerId], references: [id])
+  
+  userId      String
+  user        User       @relation("AgreementUser", fields: [userId], references: [id])
+  
+  // Deal reference
+  dealId      String?  @unique
+  deal        Deal?    @relation(fields: [dealId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("agreements")
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  type      String   // "text", "image", "document"
+  
+  // Parties
+  senderId  String
+  sender    User       @relation("MessageSender", fields: [senderId], references: [id])
+  
+  receiverId String
+  receiver  User       @relation("MessageReceiver", fields: [receiverId], references: [id])
+  
+  // Deal reference
+  dealId    String?
+  deal      Deal?    @relation(fields: [dealId], references: [id])
+  
+  // Land listing reference
+  landListingId String?
+  landListing   LandListing? @relation(fields: [landListingId], references: [id])
+  
+  createdAt DateTime @default(now())
+  
+  @@map("messages")
+}
+
+model Document {
+  id          String   @id @default(cuid())
+  name        String
+  type        String   // "LAND_TITLE", "VERIFICATION", "AGREEMENT", etc.
+  url         String
+  verified    Boolean  @default(false)
+  verifiedBy  String?  // admin user id
+  
+  // Relations
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  landListingId String?
+  landListing   LandListing? @relation(fields: [landListingId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("documents")
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  amount      Float
+  type        String   // "ADVANCE", "LEASE", "PARTNERSHIP_INVESTMENT"
+  status      String   // "PENDING", "COMPLETED", "FAILED"
+  upiId       String?
+  transactionId String?
+  
+  // Relations
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  landListingId String?
+  landListing   LandListing? @relation(fields: [landListingId], references: [id])
+  
+  dealId      String?
+  deal        Deal?    @relation(fields: [dealId], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@map("payments")
+}
